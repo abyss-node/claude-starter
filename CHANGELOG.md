@@ -8,6 +8,28 @@ Notable changes to claude-starter, newest first. The format follows
 Every migration a release ships is listed under it by ID, so `starter-update`
 can show what each one does before it runs.
 
+## [Unreleased]
+
+### Fixed
+
+- The commit guard's record check now finds a trailer exactly where git does
+  (`git log --format=%(trailers)`, git's `trailer.c`). It took a last paragraph
+  as a trailer block when a quarter of its lines were trailers, so prose ending
+  in a `Verified:` line passed, though git reads no trailer there: git needs
+  every line to be a trailer, or a `Signed-off-by:` or `(cherry picked from
+  commit` line and at least a quarter trailers. The same rewrite fixes the
+  other places the two disagreed: `git commit -v` (the diff below the scissors
+  line was read as the last paragraph, so a correct record was blocked), a
+  record folded onto a continuation line, `Verified :` and `VERIFIED:`, an
+  indented line above the trailers, a comment line between prose and the
+  record, an old-style `Conflicts:` block, keys that start with a digit or
+  have an empty value, and a form feed or Unicode line separator, which the
+  guard split lines on and git does not. A new test runs
+  `git interpret-trailers --parse --no-divider` on 43 written cases and 300
+  generated ones and requires the guard's answer to match git's on each. The
+  commit-guard dojo's held-out checks carried a copy of the same rule and get
+  the same fix, with a test that keeps the two copies in step.
+
 ## [0.9.0] - 2026-11-22
 
 ### Added
