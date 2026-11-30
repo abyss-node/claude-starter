@@ -437,16 +437,17 @@ def message_trailers(text: str) -> list[str]:
     start = _trailer_block_start(lines)
     if start is None:
         return []
-    items: list[str] = []
+    items: list[list[str]] = []  # each item's lines, joined once at the end: += on a str is quadratic
     last = None
     for l in lines[start:]:
         if last is not None and l[:1] and l[0] in GIT_SPACE:
-            items[last] += "\n" + l
+            items[last].append(l)
             continue
-        items.append(l)
+        items.append([l])
         last = len(items) - 1 if _trailer_sep(l) >= 1 else None
     out = []
-    for item in items:
+    for parts in items:
+        item = "\n".join(parts)
         sep = _trailer_sep(item)
         if sep >= 1 and not item.startswith("#"):
             out.append(f"{item[:sep].strip(GIT_SPACE)}: {_unfold(item[sep + 1:].strip(GIT_SPACE))}")

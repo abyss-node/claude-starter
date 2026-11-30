@@ -242,15 +242,16 @@ def trailers(message):
     start = _trailer_block_start(lines)
     if start is None:
         return []
-    items, last = [], None
+    items, last = [], None  # each item's lines, joined once at the end: += on a str is quadratic
     for l in lines[start:]:
         if last is not None and l[:1] and l[0] in GIT_SPACE:
-            items[last] += "\n" + l
+            items[last].append(l)
             continue
-        items.append(l)
+        items.append([l])
         last = len(items) - 1 if _trailer_sep(l) >= 1 else None
     out = []
-    for item in items:
+    for parts in items:
+        item = "\n".join(parts)
         sep = _trailer_sep(item)
         if sep >= 1 and not item.startswith("#"):
             value = re.sub(r"\n[ \t\n\r]*", " ", item[sep + 1:].strip(GIT_SPACE)).strip(GIT_SPACE)

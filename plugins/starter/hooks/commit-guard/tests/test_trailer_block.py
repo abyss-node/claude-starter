@@ -147,3 +147,22 @@ def test_scissors_crlf_not_a_cut():
     assert G.has_record("Fix retry\r\n\r\nAcked-by: A\r\n" + SCISSORS.replace("\n", "\r\n")
                         + "Verified: pytest -> ok\r\n")
     assert not G.has_record("Fix retry\n\nbody\n" + SCISSORS + "\nVerified: pytest -> ok\n")
+
+
+def test_long_continuations_take_linear_time():
+    """A trailer folded over many lines once took quadratic time (each line appended to a growing str). The ratio
+    of two sizes eight times apart is about 8 when linear and above 40 when quadratic; the best of three runs of
+    each keeps a slow moment on a shared runner from deciding it."""
+    import time
+
+    def best(n):
+        msg = "Fix retry\n\nVerified: pytest -> ok\nNote: x\n" + "  more\n" * n
+        times = []
+        for _ in range(3):
+            t = time.perf_counter()
+            assert G.has_record(msg)
+            times.append(time.perf_counter() - t)
+        return min(times)
+
+    small, big = best(50_000), best(400_000)
+    assert big / small < 24, f"50k lines {small:.3f}s, 400k lines {big:.3f}s: grows faster than linear"
