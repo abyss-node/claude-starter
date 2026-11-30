@@ -1,0 +1,147 @@
+"""has_record agrees with git about where a commit message's trailers are.
+
+The oracle is git itself: `git interpret-trailers --parse --no-divider`, the parse `git log --format=%(trailers)`
+applies to a commit message (a commit message has no patch part, so a `---` line in it is not a divider).
+The guard's verdict on each message must equal "git's parse holds a Verified:/Unverified: record line".
+"""
+import os
+import random
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+GUARD_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(GUARD_DIR))
+import guard as G  # noqa: E402
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is the oracle and is not installed")
+
+SCISSORS = "# ------------------------ >8 ------------------------\n"
+DIFF = ("# Do not modify or remove the line above.\n# Everything below it will be ignored.\n"
+        "diff --git a/app.py b/app.py\nindex 1111111..2222222 100644\n--- a/app.py\n+++ b/app.py\n"
+        "@@ -1 +1 @@\n-old = 1\n+new = 2\n")
+SOB = "Signed-off-by: Dev <dev@example.test>\n"
+PROSE3 = "first line of prose\nsecond line of prose\nthird line of prose\n"
+
+# (case id, message, git's verdict). The verdicts are pinned so a git release that changes the rule fails loudly
+# here rather than silently moving the guard.
+CASES = [
+    ("all-trailers", "Fix retry\n\nVerified: pytest -> 3 passed\n", True),
+    ("all-trailers-two", "Fix retry\n\nReviewed-by: A <a@example.test>\nVerified: make test -> ok\n", True),
+    ("unverified-only", "Fix retry\n\nUnverified: reasoned about the retry path\n", True),
+    ("prose-25pct-no-sob", "Fix retry\n\n" + PROSE3 + "Verified: pytest -> ok\n", False),
+    ("prose-50pct-no-sob", "Fix retry\n\nsome prose\nVerified: pytest -> ok\n", False),
+    ("prose-75pct-no-sob", "Fix retry\n\nsome prose\nReviewed-by: A <a@example.test>\nVerified: pytest -> ok\n",
+     False),
+    ("prose-29pct-with-sob", "Fix retry\n\n" + PROSE3 + "fourth\nfifth\n" + SOB + "Verified: pytest -> ok\n", True),
+    ("prose-25pct-with-sob", "Fix retry\n\n" + PROSE3 + "fourth\nfifth\nsixth\n" + SOB + "Verified: pytest -> ok\n",
+     True),
+    ("prose-22pct-with-sob", "Fix retry\n\n" + PROSE3 + PROSE3 + "seventh\n" + SOB + "Verified: pytest -> ok\n",
+     False),
+    ("prose-with-cherry-pick", "Fix retry\n\nsome prose\nmore prose\n(cherry picked from commit 0123456789abcdef)\n"
+     "Verified: pytest -> ok\n", True),
+    ("sob-without-record", "Fix retry\n\nbody\n\n" + SOB, False),
+    ("folded-record", "Fix retry\n\nVerified: pytest tests/\n  -> 3 passed\n", True),
+    ("folded-record-tab", "Fix retry\n\nVerified: pytest tests/\n\t-> 3 passed\n", True),
+    ("continuation-above-trailers", "Fix retry\n\n  indented line\nVerified: pytest -> ok\n", False),
+    ("continuation-of-other-trailer", "Fix retry\n\nVerified: pytest -> ok\nNote: a long\n  wrapped note\n", True),
+    ("indented-record-only", "Fix retry\n\n  Verified: pytest -> ok\n", False),
+    ("comment-between-record-and-prose", "Fix retry\n\nVerified: pytest -> ok\n# a comment\nsome prose\n", False),
+    ("comment-inside-trailers", "Fix retry\n\nVerified: pytest -> ok\n# a comment\nReviewed-by: A\n", True),
+    ("editor-template-comments", "Fix retry\n\nVerified: pytest -> ok\n\n# Please enter the commit message.\n"
+     "# Lines starting with '#' will be ignored.\n", True),
+    ("trailing-blank-lines", "Fix retry\n\nVerified: pytest -> ok\n\n\n\n", True),
+    ("trailing-whitespace-lines", "Fix retry\n\nVerified: pytest -> ok\n   \n\t\n", True),
+    ("no-final-newline", "Fix retry\n\nVerified: pytest -> ok", True),
+    ("crlf-all-trailers", "Fix retry\r\n\r\nVerified: pytest -> ok\r\n", True),
+    ("crlf-prose-25pct", "Fix retry\r\n\r\none\r\ntwo\r\nthree\r\nVerified: pytest -> ok\r\n", False),
+    ("crlf-folded-record", "Fix retry\r\n\r\nVerified: pytest\r\n  -> ok\r\n", True),
+    ("single-paragraph", "Verified: pytest -> ok\n", False),
+    ("subject-then-record-no-blank", "Fix retry\nVerified: pytest -> ok\n", False),
+    ("leading-blank-lines", "\n\nVerified: pytest -> ok\n", True),
+    ("record-not-last-paragraph", "Fix retry\n\nVerified: pytest -> ok\n\ntrailing prose\n", False),
+    ("record-without-arrow", "Fix retry\n\nVerified: tests pass\n", False),
+    ("empty-unverified", "Fix retry\n\nUnverified:\n", False),
+    ("other-key", "Fix retry\n\nVerified-by: me -> ok\n", False),
+    ("space-before-colon", "Fix retry\n\nVerified : pytest -> ok\n", True),
+    ("upper-case-key", "Fix retry\n\nVERIFIED: pytest -> ok\n", True),
+    ("key-with-space-is-prose", "Fix retry\n\nTested on: linux\nVerified: pytest -> ok\n", False),
+    ("digit-led-keys", "Fix retry\n\n1st-reviewer: a\n2nd-reviewer: b\n3rd-reviewer: c\n4th-reviewer: d\n"
+     "Verified: pytest -> ok\n", True),
+    ("empty-value-trailers", "Fix retry\n\nVerified: pytest -> ok\nAcked-by:\nTested-by:\nCc:\nFixes:\n", True),
+    ("dash-divider-in-body", "Fix retry\n\nbody\n---\n\nVerified: pytest -> ok\n", True),
+    ("scissors-commit-v", "Fix retry\n\nVerified: pytest -> ok\n" + SCISSORS + DIFF, True),
+    ("scissors-record-below-cut", "Fix retry\n\nbody\n" + SCISSORS + "\nVerified: pytest -> ok\n", False),
+    ("old-conflicts-block", "Fix retry\n\nVerified: pytest -> ok\n\nConflicts:\n\tapp.py\n\tlib.py\n", True),
+    ("unicode-line-separator", "Fix retry\n\nprose\u2028Verified: pytest -> ok\n", False),
+    ("form-feed-in-prose", "Fix retry\n\nprose\x0cVerified: pytest -> ok\n", False),
+]
+
+
+@pytest.fixture(scope="module")
+def git_env(tmp_path_factory):
+    """git with no user or system config (a trailer.* setting would change the parse), outside any repo."""
+    home = tmp_path_factory.mktemp("home")
+    e = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    e.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+             GIT_CEILING_DIRECTORIES=str(home.parent))
+    return home, e
+
+
+def git_says(git_env, message: str) -> bool:
+    cwd, env = git_env
+    p = subprocess.run(["git", "interpret-trailers", "--parse", "--no-divider"], input=message.encode("utf-8"),
+                       capture_output=True, cwd=str(cwd), env=env, timeout=60)
+    assert p.returncode == 0, p.stderr.decode("utf-8", "replace")
+    out = p.stdout.decode("utf-8", "replace").split("\n")
+    return any(G.VERIFIED_RE.match(l) or G.UNVERIFIED_RE.match(l) for l in out)
+
+
+@pytest.mark.parametrize("message,want", [c[1:] for c in CASES], ids=[c[0] for c in CASES])
+def test_has_record_matches_git(git_env, message, want):
+    assert git_says(git_env, message) == want, "git's verdict moved: re-read trailer.c before changing the guard"
+    assert G.has_record(message) == want
+
+
+# Line shapes for generated messages: every branch of git's block finder and parser, in any order.
+POOL = [
+    "Verified: pytest -> 3 passed", "Unverified: reasoned only", "Verified: no arrow here", "Verified : make -> ok",
+    "Reviewed-by: A <a@example.test>", "Signed-off-by: Dev <dev@example.test>", "Signed-off-by:Dev",
+    "(cherry picked from commit 0123456789abcdef)", "Fixes:", "1st: x", "-x: y", "Key with space: v",
+    ":leading colon", "plain prose", "more prose, with: a colon later", "  continued", "\t-> 4 passed", "# comment",
+    "", "", "", "   ", "---", SCISSORS.rstrip("\n"), "Conflicts:", "\tpath.c", "Verified: x\u2028y -> z",
+]
+
+
+def generated(n: int, seed: int):
+    """Seeded messages. A CRLF message never holds the scissors line: Git for Windows (2.54) cuts at a scissors line
+    ending in CR LF and upstream git (2.53 on Linux) does not, so git has no one answer there. The guard follows
+    upstream (test case scissors-crlf-not-a-cut)."""
+    rng = random.Random(seed)
+    for _ in range(n):
+        nl = "\r\n" if rng.random() < 0.15 else "\n"
+        pool = [l for l in POOL if l != SCISSORS.rstrip("\n")] if nl == "\r\n" else POOL
+        lines = ["Subject line"] + [rng.choice(pool) for _ in range(rng.randint(0, 9))]
+        yield nl.join(lines) + (nl if rng.random() < 0.8 else "")
+
+
+def test_has_record_matches_git_on_generated_messages(git_env):
+    """A seeded sweep over line-shape combinations no hand-written table covers."""
+    wrong = []
+    for msg in generated(300, seed=20261130):
+        if G.has_record(msg) != git_says(git_env, msg):
+            wrong.append(msg)
+    assert not wrong, f"{len(wrong)} of 300 disagree with git; first: {wrong[0]!r}"
+
+
+def test_scissors_crlf_not_a_cut():
+    """Upstream git's wt_status_locate_end matches the scissors line only with a bare LF after it; Git for Windows
+    also cuts at one ending in CR LF. The guard follows upstream: cutting there would pass a record above the line
+    that upstream git keeps followed by the diff, so its stored message has no record; not cutting can only block a
+    message Git for Windows would have accepted."""
+    assert G.has_record("Fix retry\r\n\r\nAcked-by: A\r\n" + SCISSORS.replace("\n", "\r\n")
+                        + "Verified: pytest -> ok\r\n")
+    assert not G.has_record("Fix retry\n\nbody\n" + SCISSORS + "\nVerified: pytest -> ok\n")

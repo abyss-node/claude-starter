@@ -267,7 +267,15 @@ def scan_diff(repo, against_head: bool = False) -> list[Finding]:
     return out
 
 
-TRAILER_LINE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*[ \t]*:[ \t]*\S")
+# Trailer reading follows git's trailer.c, so the guard finds a record exactly where git log's %(trailers) does.
+# Mirrored in Python rather than asked of `git interpret-trailers`: pre-push judges up to pre_push_max_commits
+# messages, and a git process per message costs tens of milliseconds on Windows. tests/test_trailer_block.py
+# holds the mirror to the installed git.
+GIT_SPACE = " \t\n\r"  # git's isspace
+TRAILER_KEY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-")
+GIT_GENERATED_TRAILERS = ("Signed-off-by: ", "(cherry picked from commit ")
+SCISSORS_LINE = "# ------------------------ >8 ------------------------"
+RECORD_HINT_RE = re.compile(r"erified", re.I)
 VERIFIED_RE = re.compile(r"^Verified:[ \t]*\S.*?[ \t]*->[ \t]*\S", re.I)
 UNVERIFIED_RE = re.compile(r"^Unverified:[ \t]*\S", re.I)
 EXEMPT_SUBJECT_RE = re.compile(r"^(?:Merge\b|fixup!|squash!|amend!|Revert\s+\")")
@@ -336,24 +344,120 @@ def _now_author():
     return datetime.now().astimezone()
 
 
-def has_record(text: str) -> bool:
-    """True if a Verified:/Unverified: line sits in the message's trailer block (git interpret-trailers rules)."""
-    if "erified" not in text:
-        return False
-    lines = [l.rstrip() for l in text.splitlines() if not l.startswith("#")]
-    while lines and not lines[-1].strip():
+def _trailer_sep(line: str) -> int:
+    """Index of the ':' that ends a trailer key, else -1: git's find_separator. A key is ASCII letters, digits
+    and '-', optionally followed by spaces or tabs."""
+    spaced = False
+    for i, c in enumerate(line):
+        if c == ":":
+            return i
+        if not spaced and c in TRAILER_KEY_CHARS:
+            continue
+        if i and c in " \t":
+            spaced = True
+            continue
+        break
+    return -1
+
+
+def _blank(line: str) -> bool:
+    return not line.strip(GIT_SPACE)
+
+
+def _log_message_end(lines: list[str], terminated: bool) -> int:
+    """How many leading lines git reads as the message: it stops at the `commit -v` scissors line, then drops
+    the trailing run of comment lines, empty lines and an old-style `Conflicts:` block (git's
+    ignored_log_message_bytes)."""
+    cut = len(lines)
+    for i, l in enumerate(lines):
+        if l == SCISSORS_LINE and (i < len(lines) - 1 or terminated):
+            cut = i
+            break
+    boc, conflicts = 0, False  # 0 doubles as "unset", as git's byte offset does
+    for i in range(cut):
+        l = lines[i]
+        if l.startswith("#") or l == "":
+            boc = boc or i
+        elif l == "Conflicts:" and (i < len(lines) - 1 or terminated):
+            conflicts, boc = True, boc or i
+        elif conflicts and l.startswith("\t"):
+            pass
+        elif boc:
+            boc, conflicts = 0, False
+    return boc or cut
+
+
+def _trailer_block_start(lines: list[str]) -> int | None:
+    """Index of the first line of the trailer block, or None: git's find_trailer_block_start. Scanning up from
+    the end, the block is the lines after a blank line that are all trailers (with continuation lines), or that
+    hold a git-generated trailer and are at least 25% trailers. The first paragraph is never a trailer block."""
+    title_end = 0
+    while title_end < len(lines) and (lines[title_end].startswith("#") or not _blank(lines[title_end])):
+        title_end += 1
+    only_blank, recognized = True, False
+    trailer_n = other_n = maybe_cont = 0
+    for i in range(len(lines) - 1, title_end - 1, -1):
+        l = lines[i]
+        if l.startswith("#"):
+            other_n, maybe_cont = other_n + maybe_cont, 0
+            continue
+        if _blank(l):
+            if only_blank:
+                continue
+            other_n += maybe_cont
+            if (recognized and trailer_n * 3 >= other_n) or (trailer_n and not other_n):
+                return i + 1
+            return None
+        only_blank = False
+        if l.startswith(GIT_GENERATED_TRAILERS):
+            trailer_n, maybe_cont, recognized = trailer_n + 1, 0, True
+        elif _trailer_sep(l) >= 1 and l[0] not in GIT_SPACE:
+            trailer_n, maybe_cont = trailer_n + 1, 0
+        elif l[0] in GIT_SPACE:
+            maybe_cont += 1
+        else:
+            other_n, maybe_cont = other_n + 1 + maybe_cont, 0
+    return None
+
+
+def _unfold(value: str) -> str:
+    return re.sub(r"\n[ \t\n\r]*", " ", value).strip(GIT_SPACE)
+
+
+def message_trailers(text: str) -> list[str]:
+    """The message's trailers as `git interpret-trailers --parse --no-divider` prints them: `Key: value`, with
+    continuation lines unfolded. A commit message has no patch part, so a `---` line is not a divider (git log's
+    %(trailers) reads it the same way). git config is not read: configured trailer keys and separators only ever
+    let git find a block the guard does not, and a core.commentChar other than '#' is taken as '#'."""
+    lines = text.split("\n")
+    terminated = lines[-1] == ""
+    if terminated:
         lines.pop()
-    k = len(lines)
-    while k > 0 and lines[k - 1].strip():
-        k -= 1
-    para = lines[k:]
-    if k == 0 or not para:  # a single paragraph is the subject, never a trailer block
+    lines = lines[:_log_message_end(lines, terminated)]
+    start = _trailer_block_start(lines)
+    if start is None:
+        return []
+    items: list[str] = []
+    last = None
+    for l in lines[start:]:
+        if last is not None and l[:1] and l[0] in GIT_SPACE:
+            items[last] += "\n" + l
+            continue
+        items.append(l)
+        last = len(items) - 1 if _trailer_sep(l) >= 1 else None
+    out = []
+    for item in items:
+        sep = _trailer_sep(item)
+        if sep >= 1 and not item.startswith("#"):
+            out.append(f"{item[:sep].strip(GIT_SPACE)}: {_unfold(item[sep + 1:].strip(GIT_SPACE))}")
+    return out
+
+
+def has_record(text: str) -> bool:
+    """True if git reads a Verified:/Unverified: trailer in the message (see message_trailers)."""
+    if not RECORD_HINT_RE.search(text):
         return False
-    trailers = [l for l in para if TRAILER_LINE_RE.match(l)]
-    cont = [l for l in para if l[:1] in " \t"]
-    if len(trailers) + len(cont) != len(para) and len(trailers) * 4 < len(para):
-        return False
-    return any(VERIFIED_RE.match(l) or UNVERIFIED_RE.match(l) for l in trailers)
+    return any(VERIFIED_RE.match(t) or UNVERIFIED_RE.match(t) for t in message_trailers(text))
 
 
 def record_exempt_text(text: str) -> bool:
