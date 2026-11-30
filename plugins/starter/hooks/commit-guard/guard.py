@@ -721,7 +721,9 @@ def cmd_commit_msg(path: str) -> int:
     if bypass_requested():
         log_bypass(hook_root(), "commit-msg")
         return 0
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    # Bytes, not read_text: newline translation would turn a CR LF scissors line into one git cuts at, and git
+    # (upstream) does not cut there.
+    text = Path(path).read_bytes().decode("utf-8", "replace")
     repo = hook_root()
     findings = scan_message(text, None, record=False)  # emails are not scanned in messages: no repo lookup
     if record_missing(text, repo):

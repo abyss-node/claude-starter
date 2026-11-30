@@ -119,7 +119,7 @@ POOL = [
 def generated(n: int, seed: int):
     """Seeded messages. A CRLF message never holds the scissors line: Git for Windows (2.54) cuts at a scissors line
     ending in CR LF and upstream git (2.53 on Linux) does not, so git has no one answer there. The guard follows
-    upstream (test case scissors-crlf-not-a-cut)."""
+    upstream (test_scissors_crlf_not_a_cut)."""
     rng = random.Random(seed)
     for _ in range(n):
         nl = "\r\n" if rng.random() < 0.15 else "\n"
@@ -139,9 +139,11 @@ def test_has_record_matches_git_on_generated_messages(git_env):
 
 def test_scissors_crlf_not_a_cut():
     """Upstream git's wt_status_locate_end matches the scissors line only with a bare LF after it; Git for Windows
-    also cuts at one ending in CR LF. The guard follows upstream: cutting there would pass a record above the line
-    that upstream git keeps followed by the diff, so its stored message has no record; not cutting can only block a
-    message Git for Windows would have accepted."""
+    also cuts at one ending in CR LF. The guard follows upstream. Under upstream git, cutting there would pass a
+    record above the line that git stores followed by the diff, so the commit has no record. Under Git for Windows,
+    not cutting can block a message git accepts, or pass one whose record sits below the line, which git drops from
+    the stored message. Either needs a CR LF scissors line, which only an editor that rewrites the line endings of
+    `git commit -v`'s file produces; test_guard.py checks the hook reads that file without newline translation."""
     assert G.has_record("Fix retry\r\n\r\nAcked-by: A\r\n" + SCISSORS.replace("\n", "\r\n")
                         + "Verified: pytest -> ok\r\n")
     assert not G.has_record("Fix retry\n\nbody\n" + SCISSORS + "\nVerified: pytest -> ok\n")

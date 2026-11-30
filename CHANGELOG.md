@@ -24,7 +24,10 @@ can show what each one does before it runs.
   indented line above the trailers, a comment line between prose and the
   record, an old-style `Conflicts:` block, keys that start with a digit or
   have an empty value, and a form feed or Unicode line separator, which the
-  guard split lines on and git does not. A new test runs
+  guard split lines on and git does not. The commit-msg hook now reads its
+  file as bytes, so a `git commit -v` file an editor saved with CR LF is
+  judged as upstream git stores it (diff and all), not cut at the scissors
+  line. A new test runs
   `git interpret-trailers --parse --no-divider` on 43 written cases and 300
   generated ones and requires the guard's answer to match git's on each. The
   commit-guard dojo's held-out checks carried a copy of the same rule and get

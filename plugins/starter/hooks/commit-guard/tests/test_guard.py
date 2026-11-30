@@ -995,6 +995,24 @@ def test_record_trailer_absent_or_malformed_is_flagged_with_fix_and_example(repo
     assert "Unverified:" in out(p) and "git commit --amend" in out(p)
 
 
+CUT = "# ------------------------ >8 ------------------------"
+COMMIT_V = ["Fix retry", "", "Verified: pytest -> ok", CUT, "# Do not modify or remove the line above.",
+            "diff --git a/app.py b/app.py", "--- a/app.py", "+++ b/app.py", "@@ -1 +1 @@", "-old = 1", "+new = 2", ""]
+
+
+@pytest.mark.parametrize("eol,rc", [("\n", 0), ("\r\n", BLOCK_GIT)])
+def test_record_read_from_the_hook_file_as_git_reads_it(repo, env, eol, rc):
+    """The commit-msg hook gets `git commit -v`'s file, diff and all. Upstream git cuts at the scissors line only
+    with a bare LF after it: saved with CR LF (an editor's choice), the diff stays in the stored message and is its
+    last paragraph, so the record above the line is not a trailer. Reading the file with newline translation made
+    the guard cut there anyway and pass it."""
+    rec_env(env)
+    m = repo / "COMMIT_EDITMSG"
+    m.write_bytes(eol.join(COMMIT_V).encode("utf-8"))
+    p = guard("commit-msg", repo, env, str(m))
+    assert p.returncode == rc, out(p)
+
+
 def test_record_rule_follows_warn_mode(repo, env):
     rec_env(env, mode="warn", block_from="2999-01-01")
     p = msg_check(repo, env, "Fix retry\n")
