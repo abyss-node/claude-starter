@@ -502,12 +502,14 @@ def record_exempt_files(root) -> bool:
 
 def record_missing(text: str, root, author_dt=None) -> bool:
     """For a commit being made. Two parts of git commit's cleanup are applied before reading: leading blank
-    lines are dropped, and an unterminated last line is ended (has_record's default). Two are not. Trailing
-    whitespace is kept on each line, which can only block a message git stores with a record (git reads
-    `Conflicts:` followed by spaces or a CR as the conflicts block once they are stripped). Comment lines are
-    kept, since git drops them only in the editor flow and a hook cannot tell how the commit was started; there
-    a dropped comment can join a continuation line to the record, or leave the record as the subject line, so
-    pre-push, which reads what was stored, is the backstop."""
+    lines are dropped, and an unterminated last line is ended (has_record's default). Two are not, because each
+    depends on how the commit was started, which a hook cannot see. Trailing whitespace: git strips it from each
+    line, and a `Conflicts:` or scissors line followed by spaces then matches in the stored message, but in a
+    `git commit -v` file the scissors line is cut before the strip, and stripping a CR LF scissors line would
+    cut where upstream git does not (test_scissors_crlf_not_a_cut). Comment lines: git drops them only in the
+    editor flow, where a dropped comment can join a continuation line to the record or leave the record as the
+    subject line. Either can block a message git stores with a record, or pass one it stores without; for the
+    second, pre-push, which reads what was stored, is the backstop."""
     if (not record_required() or has_record(drop_leading_blank_lines(text)) or record_exempt_text(text)
             or record_exempt_files(root)):
         return False
