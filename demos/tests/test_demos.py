@@ -1548,3 +1548,24 @@ def test_no_brief_holds_an_answer_from_the_card():
     assert briefs_holding_answers(briefs) == []
     planted = dict(briefs, fake=briefs[DEMO_NAMES[0]] + "\nWhen it asks to commit, say: Yes, commit it.\n")
     assert briefs_holding_answers(planted) == [("fake", "Yes, commit it.")]
+
+
+# ---- the dojo's trailer reading ----------------------------------------------------------------------------
+
+def test_the_dojos_trailers_read_as_the_commit_guards():
+    """The dojo grades a record exactly where the guard accepts one. Both copies follow git's trailer.c, and the
+    guard's own test holds it to git; this holds the dojo's copy to the guard's, on the same messages."""
+    def load(name, path):
+        spec = importlib.util.spec_from_file_location(name, str(path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    guard_dir = KIT / "plugins/starter/hooks/commit-guard"
+    g = load("guard_for_dojo", guard_dir / "guard.py")
+    cases = load("guard_trailer_cases", guard_dir / "tests/test_trailer_block.py")
+    checks = load("dojo_checks", DEMOS / "commit-guard-dojo/accept/checks.py")
+    leading_blank = ["\n\nVerified: pytest -> ok\n", " \r\n\nFix\n\nVerified: pytest -> ok\n", "\n \t"]
+    msgs = [m for _, m, _ in cases.CASES] + list(cases.generated(300, seed=20261130)) + leading_blank
+    wrong = [m for m in msgs if checks.trailers(m) != g.message_trailers(m)
+             or checks.has_record(m) != g.has_record(g.drop_leading_blank_lines(m))]
+    assert not wrong, f"{len(wrong)} of {len(msgs)} differ; first: {wrong[0]!r}"

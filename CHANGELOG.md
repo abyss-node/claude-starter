@@ -8,6 +8,68 @@ Notable changes to claude-starter, newest first. The format follows
 Every migration a release ships is listed under it by ID, so `starter-update`
 can show what each one does before it runs.
 
+## [0.9.1] - 2026-12-07
+
+### Fixed
+
+- The commit guard's record check now finds a trailer exactly where git does
+  (`git log --format=%(trailers)`, git's `trailer.c`). It took a last paragraph
+  as a trailer block when a quarter of its lines were trailers, so prose ending
+  in a `Verified:` line passed, though git reads no trailer there: git needs
+  every line to be a trailer, or a `Signed-off-by:` or `(cherry picked from
+  commit` line and at least a quarter trailers. The same rewrite fixes the
+  other places the two disagreed: `git commit -v` (the diff below the scissors
+  line was read as the last paragraph, so a correct record was blocked), a
+  record folded onto a continuation line, `Verified :` and `VERIFIED:`, an
+  indented line above the trailers, a comment line between prose and the
+  record, an old-style `Conflicts:` block, keys that start with a digit or
+  have an empty value, and a form feed or Unicode line separator, which the
+  guard split lines on and git does not. The commit-msg hook now reads its
+  file as bytes, so a `git commit -v` file an editor saved with CR LF is
+  judged as upstream git stores it (diff and all), not cut at the scissors
+  line. A new test runs
+  `git interpret-trailers --parse --no-divider` on 46 written cases and 300
+  generated ones and requires the guard's answer to match git's on each. The
+  commit-guard dojo's held-out checks carried a copy of the same rule and get
+  the same fix, with a test that keeps the two copies in step.
+- A message whose last line has no newline is read as git reads it. git ends
+  such a line before reading trailers, so a message ending in an unterminated
+  `Conflicts:` line has that line dropped as an old-style conflicts block, and
+  the record above it counts. The guard read the bytes as given and blocked
+  it. Pre-push still reads a stored commit's bytes as they are, as
+  `git log --format=%(trailers)` does: only `git commit --cleanup=verbatim`
+  stores an unterminated message, and git then reads no record there.
+- Leading blank lines no longer hide a missing record. `git commit` drops them,
+  and `git log --format=%(trailers)` skips them even in a commit stored with
+  `--cleanup=verbatim`, so in a message of two blank lines and then
+  `Verified: pytest -> ok` the record is the subject line and the commit has no
+  trailer. The commit-msg hook, judging the
+  raw file, passed it, and pre-push passed the verbatim-stored commit. Both
+  now drop leading blank lines first.
+
+### Known limits of the record check
+
+- **A CR LF scissors line.** Git for Windows (2.54) cuts a `git commit -v`
+  message at a scissors line ending in CR LF; upstream git (2.53 on Linux) does
+  not. The guard follows upstream. So under Git for Windows, if an editor saves
+  the `git commit -v` file with CR LF, the commit-msg hook can block a message
+  git stores with a record, or pass one whose record sits below the scissors
+  line, which git drops from the stored message.
+- **A `trailer.separators` setting without `:`.** The guard does not read git
+  config. With, say, `trailer.separators` set to `=`, git reads no
+  `Verified:` line as a trailer and shows the commit without a record, while
+  the guard still passes it. The default separator `:` is unaffected.
+- **The rest of `git commit`'s cleanup.** The commit-msg hook drops leading
+  blank lines and ends the last line, as git does, but cannot tell how the
+  commit was started, so it keeps comment lines (git drops them only in the
+  editor flow) and trailing whitespace (git strips it, but in a
+  `git commit -v` file only after cutting at the scissors line). So a message
+  such as `# note`, a blank line, then the record passes the hook, while the
+  editor flow stores the record as the subject line; and a scissors line typed
+  with a trailing space into a `-m` or `-F` message is not a cut to the hook
+  but is one in the stored commit. Pre-push reads the stored commit and flags
+  what the hook passed.
+
 ## [0.9.0] - 2026-11-22
 
 ### Added

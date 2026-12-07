@@ -27,6 +27,10 @@ git commit -m "Fix retry loop" -m "Verified: pytest tests/ -> 152 passed"
 git commit -m "Fix retry loop" -m "Unverified: reasoned about the retry path, nothing was run"
 ```
 
+A trailer is what git itself reads as one (`git log --format=%(trailers)`): the last paragraph counts when
+every line in it is a trailer, or when it holds a `Signed-off-by:` or `(cherry picked from commit` line and at
+least a quarter of its lines are trailers. Prose with a record line at the end is not a trailer block.
+
 `Verified:` needs `<what was run> -> <result>`. Merges, `fixup!`/`squash!`, reverts, cherry-picks and in-progress
 merges are exempt. Only commits authored on or after `record_required_from` (default `2026-11-07T00:00:00+05:30`)
 are judged, so pushing old history is not blamed. `"require_record": false` in the config turns the rule off.
