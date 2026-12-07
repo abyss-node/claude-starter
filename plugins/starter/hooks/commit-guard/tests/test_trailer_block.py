@@ -76,6 +76,8 @@ CASES = [
     ("scissors-commit-v", "Fix retry\n\nVerified: pytest -> ok\n" + SCISSORS + DIFF, True),
     ("scissors-record-below-cut", "Fix retry\n\nbody\n" + SCISSORS + "\nVerified: pytest -> ok\n", False),
     ("old-conflicts-block", "Fix retry\n\nVerified: pytest -> ok\n\nConflicts:\n\tapp.py\n\tlib.py\n", True),
+    # git ends an unterminated last line with a newline before reading it, and matches `Conflicts:` only with one.
+    ("conflicts-line-unterminated", "Fix retry\n\nVerified: pytest -> ok\n\nConflicts:", True),
     ("unicode-line-separator", "Fix retry\n\nprose\u2028Verified: pytest -> ok\n", False),
     ("form-feed-in-prose", "Fix retry\n\nprose\x0cVerified: pytest -> ok\n", False),
 ]
@@ -135,6 +137,37 @@ def test_has_record_matches_git_on_generated_messages(git_env):
         if G.has_record(msg) != git_says(git_env, msg):
             wrong.append(msg)
     assert not wrong, f"{len(wrong)} of 300 disagree with git; first: {wrong[0]!r}"
+
+
+def stored_says(git_env, tmp_path, message: str) -> bool:
+    """git log's %(trailers) on a commit that stores the message byte for byte (--cleanup=verbatim)."""
+    home, env = git_env
+    env = dict(env, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.test", GIT_COMMITTER_NAME="T",
+               GIT_COMMITTER_EMAIL="t@example.test")
+    repo, msg = tmp_path / "stored", tmp_path / "stored-msg.txt"
+    msg.write_bytes(message.encode("utf-8"))
+    for args in (["init", "-q", str(repo)],
+                 ["-C", str(repo), "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", str(msg)]):
+        p = subprocess.run(["git", *args], capture_output=True, cwd=str(home), env=env, timeout=60)
+        assert p.returncode == 0, p.stderr.decode("utf-8", "replace")
+    p = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%(trailers:unfold)"], capture_output=True,
+                       cwd=str(home), env=env, timeout=60)
+    out = p.stdout.decode("utf-8", "replace").split("\n")
+    return any(G.VERIFIED_RE.match(l) or G.UNVERIFIED_RE.match(l) for l in out)
+
+
+@pytest.mark.parametrize("message,want", [
+    ("Fix retry\n\nVerified: pytest -> ok\n\nConflicts:", False),
+    ("Fix retry\n\nVerified: pytest -> ok\n\nConflicts:\n", True),
+    ("Fix retry\n\nVerified: pytest -> ok", True),
+], ids=["conflicts-line-unterminated", "conflicts-line-terminated", "record-unterminated"])
+def test_stored_message_read_as_git_log_reads_it(git_env, tmp_path, monkeypatch, message, want):
+    """Pre-push and the post-commit hook judge commits already made, where git log's %(trailers) reads the stored
+    bytes without ending the last line first. Only `--cleanup=verbatim` stores an unterminated message, so this is
+    the one place the stored reading and the commit-msg reading (git commit ends the line) can differ."""
+    assert stored_says(git_env, tmp_path, message) == want, "git's verdict moved: re-read trailer.c and pretty.c"
+    monkeypatch.setattr(G, "record_required", lambda: True)  # whatever this machine's config.json says
+    assert G.record_missing_msg(message) == (not want)
 
 
 def test_scissors_crlf_not_a_cut():

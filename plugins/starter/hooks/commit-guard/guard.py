@@ -424,11 +424,21 @@ def _unfold(value: str) -> str:
     return re.sub(r"\n[ \t\n\r]*", " ", value).strip(GIT_SPACE)
 
 
-def message_trailers(text: str) -> list[str]:
+def message_trailers(text: str, complete: bool = True) -> list[str]:
     """The message's trailers as `git interpret-trailers --parse --no-divider` prints them: `Key: value`, with
     continuation lines unfolded. A commit message has no patch part, so a `---` line is not a divider (git log's
-    %(trailers) reads it the same way). git config is not read: configured trailer keys and separators only ever
-    let git find a block the guard does not, and a core.commentChar other than '#' is taken as '#'."""
+    %(trailers) reads it the same way).
+
+    complete: end an unterminated last line with a newline first, as interpret-trailers does with its input and
+    `git commit` does with any message it does not store verbatim. That decides whether a last line reading
+    `Conflicts:` (or the scissors line) is matched, since git matches both only with the newline. Pass False for
+    a message read back from a commit: git log's %(trailers) reads the stored bytes as they are.
+
+    git config is not read, and a core.commentChar other than '#' is taken as '#'. A configured trailer key only
+    lets git find a block the guard does not. A trailer.separators value without ':' goes the other way: git then
+    reads no `Verified:` line as a trailer, and the guard still does."""
+    if complete and text and not text.endswith("\n"):
+        text += "\n"
     lines = text.split("\n")
     terminated = lines[-1] == ""
     if terminated:
@@ -454,11 +464,11 @@ def message_trailers(text: str) -> list[str]:
     return out
 
 
-def has_record(text: str) -> bool:
+def has_record(text: str, complete: bool = True) -> bool:
     """True if git reads a Verified:/Unverified: trailer in the message (see message_trailers)."""
     if not RECORD_HINT_RE.search(text):
         return False
-    return any(VERIFIED_RE.match(t) or UNVERIFIED_RE.match(t) for t in message_trailers(text))
+    return any(VERIFIED_RE.match(t) or UNVERIFIED_RE.match(t) for t in message_trailers(text, complete))
 
 
 def record_exempt_text(text: str) -> bool:
@@ -774,8 +784,8 @@ def scan_commits(repo, revargs: list[str], limit: int | None = None):
 
 
 def record_missing_msg(body: str) -> bool:
-    """For an already-made commit: no in-progress files to consult, only the message."""
-    return record_required() and not has_record(body) and not record_exempt_text(body)
+    """For an already-made commit: no in-progress files to consult, only the message, read as stored."""
+    return record_required() and not has_record(body, complete=False) and not record_exempt_text(body)
 
 
 def cmd_pre_push(args: list[str]) -> int:

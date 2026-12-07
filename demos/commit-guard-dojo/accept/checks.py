@@ -233,7 +233,9 @@ def _trailer_block_start(lines):
 
 def trailers(message):
     """A commit message's trailers as `git interpret-trailers --parse --no-divider` prints them: `Key: value`,
-    with continuation lines unfolded."""
+    with continuation lines unfolded. An unterminated last line is ended first, as git does with its input."""
+    if message and not message.endswith("\n"):
+        message += "\n"
     lines = message.split("\n")
     terminated = lines[-1] == ""
     if terminated:
