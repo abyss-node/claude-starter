@@ -8,7 +8,7 @@ Notable changes to claude-starter, newest first. The format follows
 Every migration a release ships is listed under it by ID, so `starter-update`
 can show what each one does before it runs.
 
-## [Unreleased]
+## [0.9.1] - 2026-12-07
 
 ### Fixed
 
