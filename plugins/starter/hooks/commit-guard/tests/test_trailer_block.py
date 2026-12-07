@@ -51,6 +51,8 @@ CASES = [
     ("indented-record-only", "Fix retry\n\n  Verified: pytest -> ok\n", False),
     ("comment-between-record-and-prose", "Fix retry\n\nVerified: pytest -> ok\n# a comment\nsome prose\n", False),
     ("comment-inside-trailers", "Fix retry\n\nVerified: pytest -> ok\n# a comment\nReviewed-by: A\n", True),
+    # A comment line counts the continuation lines below it as non-trailer lines, so they are not dropped.
+    ("comment-above-continuation", "Fix retry\n\nVerified: pytest -> ok\n# note\n  cont\n", False),
     ("editor-template-comments", "Fix retry\n\nVerified: pytest -> ok\n\n# Please enter the commit message.\n"
      "# Lines starting with '#' will be ignored.\n", True),
     ("trailing-blank-lines", "Fix retry\n\nVerified: pytest -> ok\n\n\n\n", True),
@@ -79,6 +81,9 @@ CASES = [
     ("conflicts-line-unterminated", "Fix retry\n\nVerified: pytest -> ok\n\nConflicts:", True),
     ("unicode-line-separator", "Fix retry\n\nprose\u2028Verified: pytest -> ok\n", False),
     ("form-feed-in-prose", "Fix retry\n\nprose\x0cVerified: pytest -> ok\n", False),
+    # git's isspace is space, tab, LF and CR: a line holding only a form feed or a no-break space is not blank.
+    ("form-feed-only-line", "Fix retry\n\nprose\n\x0c\nVerified: pytest -> ok\n", False),
+    ("nbsp-only-line", "Fix retry\n\nprose\n \nVerified: pytest -> ok\n", False),
 ]
 
 
