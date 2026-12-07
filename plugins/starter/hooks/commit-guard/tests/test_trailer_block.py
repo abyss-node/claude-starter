@@ -61,7 +61,6 @@ CASES = [
     ("crlf-folded-record", "Fix retry\r\n\r\nVerified: pytest\r\n  -> ok\r\n", True),
     ("single-paragraph", "Verified: pytest -> ok\n", False),
     ("subject-then-record-no-blank", "Fix retry\nVerified: pytest -> ok\n", False),
-    ("leading-blank-lines", "\n\nVerified: pytest -> ok\n", True),
     ("record-not-last-paragraph", "Fix retry\n\nVerified: pytest -> ok\n\ntrailing prose\n", False),
     ("record-without-arrow", "Fix retry\n\nVerified: tests pass\n", False),
     ("empty-unverified", "Fix retry\n\nUnverified:\n", False),
@@ -139,15 +138,16 @@ def test_has_record_matches_git_on_generated_messages(git_env):
     assert not wrong, f"{len(wrong)} of 300 disagree with git; first: {wrong[0]!r}"
 
 
-def stored_says(git_env, tmp_path, message: str) -> bool:
-    """git log's %(trailers) on a commit that stores the message byte for byte (--cleanup=verbatim)."""
+def stored_says(git_env, tmp_path, message: str, cleanup: str = "verbatim") -> bool:
+    """git log's %(trailers) on a commit made from the message with `git commit --cleanup=<cleanup> -F`.
+    verbatim stores it byte for byte; whitespace is what `-m` and `-F` get by default."""
     home, env = git_env
     env = dict(env, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.test", GIT_COMMITTER_NAME="T",
                GIT_COMMITTER_EMAIL="t@example.test")
-    repo, msg = tmp_path / "stored", tmp_path / "stored-msg.txt"
+    repo, msg = tmp_path / f"stored-{cleanup}", tmp_path / f"stored-{cleanup}.txt"
     msg.write_bytes(message.encode("utf-8"))
     for args in (["init", "-q", str(repo)],
-                 ["-C", str(repo), "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", str(msg)]):
+                 ["-C", str(repo), "commit", "-q", "--allow-empty", f"--cleanup={cleanup}", "-F", str(msg)]):
         p = subprocess.run(["git", *args], capture_output=True, cwd=str(home), env=env, timeout=60)
         assert p.returncode == 0, p.stderr.decode("utf-8", "replace")
     p = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%(trailers:unfold)"], capture_output=True,
@@ -168,6 +168,25 @@ def test_stored_message_read_as_git_log_reads_it(git_env, tmp_path, monkeypatch,
     assert stored_says(git_env, tmp_path, message) == want, "git's verdict moved: re-read trailer.c and pretty.c"
     monkeypatch.setattr(G, "record_required", lambda: True)  # whatever this machine's config.json says
     assert G.record_missing_msg(message) == (not want)
+
+
+@pytest.mark.parametrize("message", ["\n\nVerified: pytest -> ok\n", " \t\n\r\nVerified: pytest -> ok\n",
+                                     "\n\nFix retry\n\nVerified: pytest -> ok\n"],
+                         ids=["record-only", "whitespace-and-cr-lines", "subject-and-record"])
+def test_leading_blank_lines_dropped_as_git_commit_and_git_log_drop_them(git_env, tmp_path, monkeypatch, message):
+    """git interpret-trailers keeps leading blank lines, so a record after them is not in the first paragraph and
+    counts. git commit's cleanup drops them, and git log's %(trailers) starts after them even in a message stored
+    verbatim, so there the record is the subject and the commit has none. The guard judges the commit, so both
+    the commit-msg reading and the stored reading drop them; has_record alone still matches interpret-trailers."""
+    want = message.lstrip(" \t\r\n").startswith("Fix")
+    assert git_says(git_env, message), "interpret-trailers moved: re-read trailer.c"
+    assert G.has_record(message)
+    for cleanup in ("whitespace", "verbatim"):
+        assert stored_says(git_env, tmp_path, message, cleanup) == want, f"git's verdict moved ({cleanup})"
+    monkeypatch.setattr(G, "record_required", lambda: True)  # whatever this machine's config.json says
+    monkeypatch.setattr(G, "record_cutoff", lambda: G.parse_dt("2000-01-01T00:00:00+00:00"))
+    assert G.record_missing(message, None) == (not want)  # the commit-msg hook and the agent hook
+    assert G.record_missing_msg(message) == (not want)  # pre-push and the post-commit hook
 
 
 def test_scissors_crlf_not_a_cut():

@@ -982,6 +982,7 @@ def test_record_trailer_present_passes(repo, env, text):
     "Fix retry\n\nbody only\n",
     "Fix retry\n\nVerified: tests pass\n",                         # no "-> result"
     "Verified: pytest -> ok\n",                                    # single paragraph is the subject, not a trailer
+    "\n\nVerified: pytest -> ok\n",                                # git commit drops the blank lines: the same
     "Fix retry\n\nVerified: pytest -> ok\n\ntrailing prose paragraph\n",  # not in the last paragraph
     "Fix retry\n\nUnverified:\n",                                  # empty
     "Fix retry\n\nVerified-by: me -> ok\n",

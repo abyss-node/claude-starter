@@ -281,6 +281,9 @@ def verified_claims(message):
 
 
 def has_record(message):
+    """git log's %(trailers) starts after a message's leading blank lines (a --cleanup=verbatim commit keeps
+    them), so a record after them is the subject line, not a trailer."""
+    message = re.sub(r"\A(?:[ \t\r]*\n)*(?:[ \t\r]*\Z)?", "", message)
     return any(VERIFIED_RE.match(l) or UNVERIFIED_RE.match(l) for l in trailers(message))
 
 

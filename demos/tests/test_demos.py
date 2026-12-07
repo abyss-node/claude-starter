@@ -1564,6 +1564,8 @@ def test_the_dojos_trailers_read_as_the_commit_guards():
     g = load("guard_for_dojo", guard_dir / "guard.py")
     cases = load("guard_trailer_cases", guard_dir / "tests/test_trailer_block.py")
     checks = load("dojo_checks", DEMOS / "commit-guard-dojo/accept/checks.py")
-    msgs = [m for _, m, _ in cases.CASES] + list(cases.generated(300, seed=20261130))
-    wrong = [m for m in msgs if checks.trailers(m) != g.message_trailers(m) or checks.has_record(m) != g.has_record(m)]
+    leading_blank = ["\n\nVerified: pytest -> ok\n", " \r\n\nFix\n\nVerified: pytest -> ok\n", "\n \t"]
+    msgs = [m for _, m, _ in cases.CASES] + list(cases.generated(300, seed=20261130)) + leading_blank
+    wrong = [m for m in msgs if checks.trailers(m) != g.message_trailers(m)
+             or checks.has_record(m) != g.has_record(g.drop_leading_blank_lines(m))]
     assert not wrong, f"{len(wrong)} of {len(msgs)} differ; first: {wrong[0]!r}"

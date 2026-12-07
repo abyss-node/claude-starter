@@ -464,6 +464,17 @@ def message_trailers(text: str, complete: bool = True) -> list[str]:
     return out
 
 
+LEADING_BLANK_LINES_RE = re.compile(r"(?:[ \t\r]*\n)*(?:[ \t\r]*\Z)?")
+
+
+def drop_leading_blank_lines(text: str) -> str:
+    """The message without its leading blank lines. git commit's cleanup drops them (unless --cleanup=verbatim),
+    and git log's %(trailers) starts after them even in a message stored verbatim (pretty.c's subject_off), so
+    a record after them is in the first paragraph and never a trailer. git interpret-trailers keeps them, and
+    there the same record counts; has_record follows interpret-trailers, so the callers drop them first."""
+    return text[LEADING_BLANK_LINES_RE.match(text).end():]
+
+
 def has_record(text: str, complete: bool = True) -> bool:
     """True if git reads a Verified:/Unverified: trailer in the message (see message_trailers)."""
     if not RECORD_HINT_RE.search(text):
@@ -490,7 +501,15 @@ def record_exempt_files(root) -> bool:
 
 
 def record_missing(text: str, root, author_dt=None) -> bool:
-    if not record_required() or has_record(text) or record_exempt_text(text) or record_exempt_files(root):
+    """For a commit being made. Two parts of git commit's cleanup are applied before reading: leading blank
+    lines are dropped, and an unterminated last line is ended (has_record's default). Two are not. Trailing
+    whitespace is kept on each line, which can only block a message git stores with a record (git reads
+    `Conflicts:` followed by spaces or a CR as the conflicts block once they are stripped). Comment lines are
+    kept, since git drops them only in the editor flow and a hook cannot tell how the commit was started; there
+    a dropped comment can join a continuation line to the record, or leave the record as the subject line, so
+    pre-push, which reads what was stored, is the backstop."""
+    if (not record_required() or has_record(drop_leading_blank_lines(text)) or record_exempt_text(text)
+            or record_exempt_files(root)):
         return False
     return (author_dt or _now_author()) >= record_cutoff()
 
@@ -784,8 +803,10 @@ def scan_commits(repo, revargs: list[str], limit: int | None = None):
 
 
 def record_missing_msg(body: str) -> bool:
-    """For an already-made commit: no in-progress files to consult, only the message, read as stored."""
-    return record_required() and not has_record(body, complete=False) and not record_exempt_text(body)
+    """For an already-made commit: no in-progress files to consult, only the message, read as git log's
+    %(trailers) reads the stored bytes."""
+    return (record_required() and not has_record(drop_leading_blank_lines(body), complete=False)
+            and not record_exempt_text(body))
 
 
 def cmd_pre_push(args: list[str]) -> int:
