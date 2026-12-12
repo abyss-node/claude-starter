@@ -1,6 +1,6 @@
 # Model tiers
 
-**Reviewed: 2026-11-13.** Review monthly, and whenever a provider ships a new
+**Reviewed: 2026-12-12.** Review monthly, and whenever a provider ships a new
 model. This is the only file in the kit that recommends specific models. Rules,
 agents and skills describe roles, so a new release means editing this file and
 nothing else. (`demos/costs.json` names the model each measured run used; that
