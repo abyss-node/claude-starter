@@ -8,6 +8,16 @@ Notable changes to claude-starter, newest first. The format follows
 Every migration a release ships is listed under it by ID, so `starter-update`
 can show what each one does before it runs.
 
+## [Unreleased]
+
+### Changed
+
+- `MODELS.md` review of 2026-12-27: the Upper role resolves to Opus 5.6
+  (`claude-opus-5-6`) and the Middle role to Sonnet 5.6 (`claude-sonnet-5-6`).
+  Fable 5.2 and Haiku 5.5 are unchanged. The Top role's Claude Code alias is
+  now `fable`, and `opus` and `sonnet` reach the 5.6 models from Claude Code
+  v2.1.354. The agents use only the `opus` and `sonnet` aliases, which still exist.
+
 ## [0.9.1] - 2026-12-07
 
 ### Fixed

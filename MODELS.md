@@ -1,6 +1,6 @@
 # Model tiers
 
-**Reviewed: 2026-12-12.** Review monthly, and whenever a provider ships a new
+**Reviewed: 2026-12-27.** Review monthly, and whenever a provider ships a new
 model. This is the only file in the kit that recommends specific models. Rules,
 agents and skills describe roles, so a new release means editing this file and
 nothing else. (`demos/costs.json` names the model each measured run used; that
@@ -14,12 +14,13 @@ instead of the table where they differ. Then offer to update this file.
 
 | Role | What it does | Claude Code alias | Resolves to (at review) |
 |---|---|---|---|
-| Top | Hardest judgment: design, gnarly debugging, verification | Fable by model ID if your plan offers it, else `opus` | Fable 5.2 (`claude-fable-5-2`), else Opus 5.5 |
-| Upper | Hard implementation, independent review voices, verifier default | `opus` | Opus 5.5 (`claude-opus-5-5`) |
-| Middle | Standard features, refactors with a clear spec, tests, boilerplate, one-file scripts | `sonnet` | Sonnet 5.5 (`claude-sonnet-5-5`) |
+| Top | Hardest judgment: design, gnarly debugging, verification | `fable` if your plan offers it, else `opus` | Fable 5.2 (`claude-fable-5-2`), else Opus 5.6 |
+| Upper | Hard implementation, independent review voices, verifier default | `opus` | Opus 5.6 (`claude-opus-5-6`) |
+| Middle | Standard features, refactors with a clear spec, tests, boilerplate, one-file scripts | `sonnet` | Sonnet 5.6 (`claude-sonnet-5-6`) |
 | Bottom | Lookups and formatting | `haiku` | Haiku 5.5 (`claude-haiku-5-5`) |
 
-Aliases follow new releases within a family on their own. What they miss is a
+Aliases follow new releases within a family on their own (`opus` and `sonnet`
+reach the 5.6 models from Claude Code v2.1.354). What they miss is a
 new tier above them or a change in which family is best for a role. Those are
 what a review catches.
 
