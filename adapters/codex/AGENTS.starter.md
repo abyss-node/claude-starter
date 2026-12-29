@@ -82,7 +82,8 @@ reaching for the lighter label to skip work is itself the doubt.
 ## Debugging
 
 **No fix without a root cause.** A fix for a symptom you do not understand is a
-guess wearing a diff.
+guess wearing a diff. Before editing a shared function, find every caller and fix
+the cause once in the shared code; a patch at one call site leaves the rest broken.
 
 **Three failed fixes means the design is wrong**, not that fix #4 is still out
 there. Stop and say so instead of trying a fourth. "Let me just try X", "it's
@@ -99,11 +100,16 @@ fail at 11pm and must be understood before it can be fixed.
 **Keep the seam.** Choose the simple option in a shape the bigger one can replace
 later without a redesign, such as a plain function that could move behind a queue.
 
+**Simplest among the correct options.** At equal size, take the one that handles
+edge cases. Moved or merged code keeps its validation and error handling.
+
 ## Comments and lifetime
 
 Comments describe the code as it stands, not the plan for it. Never "for now" or
 "fix properly later": that belongs in the commit or PR description, which dies
-when the work merges, while a comment outlives everyone and goes stale.
+when the work merges, while a comment outlives everyone and goes stale. A known
+limit stated as a condition ("slow past ~10k rows") is fine: it stays true as
+long as the code does.
 
 ## Subagents, lightly
 

@@ -202,6 +202,11 @@ never "proper fix in a later change" — that belongs in the PR description, whi
 dies at the merge, where a comment outlives everyone. Most stale comments are a
 lifetime mismatch rather than laziness.
 
+A known limit belongs in a comment when it is stated as a condition, because
+then it stays true for as long as the code does. "Linear scan; slow past ~10k
+rows, index it then" describes the code. "Temporary until we add an index"
+describes a plan, and goes stale the day the plan changes.
+
 Cite a decision record by name to point a reader at it; never restate its
 reasoning inline, and never cite one that is not yet accepted.
 
@@ -314,10 +319,20 @@ Choose the simple option in a shape that lets the complex one replace it later
 without a redesign — a synchronous function that could move behind a queue, a new
 capability that arrives as data rather than as a schema rewrite.
 
+**Simplest is chosen among the options that are correct.** Between two of equal
+size, take the one that handles the edge cases. Code that is moved or merged
+keeps its validation and error handling. A short diff is easy to buy by dropping
+a check, and a move reads as "no behaviour change", so a validation lost in one
+slips past review.
+
 ## Debugging
 
 **No fix without a root cause.** A fix for a symptom you do not understand is a
 guess wearing a diff.
+
+**Before editing a shared function, find every caller,** and fix the root cause
+once in the shared code. A patch at the one call site that reported the bug
+leaves the others broken, and their reports later look like new bugs.
 
 **Three failed fixes means the architecture is wrong**, not that fix #4 has not
 been found yet. Attempts that each surface a new symptom elsewhere, or that need
