@@ -8,7 +8,16 @@ Notable changes to claude-starter, newest first. The format follows
 Every migration a release ships is listed under it by ID, so `starter-update`
 can show what each one does before it runs.
 
-## [Unreleased]
+## [0.10.0] - 2026-12-29
+
+### Added
+
+- Three rules in both tiers. Debugging: before editing a shared function, find
+  every caller and fix the root cause once in the shared code. Complexity
+  budget: the simplest option is chosen among the correct ones, and moved or
+  merged code keeps its validation and error handling. Comments and lifetime: a
+  known limit stated as a condition ("slow past ~10k rows") is a fine comment,
+  where a plan ("temporary until...") is not.
 
 ### Changed
 
